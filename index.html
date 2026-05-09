@@ -1,0 +1,691 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<title>Real Live Compass Navigator</title>
+
+<link rel="stylesheet"
+href="https://unpkg.com/leaflet/dist/leaflet.css"/>
+
+<style>
+
+body{
+    margin:0;
+    overflow:hidden;
+    font-family:Arial,sans-serif;
+    background:#0f172a;
+    color:white;
+}
+
+#map{
+    width:100vw;
+    height:100vh;
+}
+
+/* TOP PANEL */
+.panel{
+    position:absolute;
+    top:10px;
+    left:10px;
+    right:10px;
+
+    z-index:1000;
+
+    background:rgba(15,23,42,0.92);
+
+    padding:12px;
+
+    border-radius:15px;
+
+    backdrop-filter:blur(10px);
+}
+
+.search{
+    display:flex;
+    gap:10px;
+}
+
+input{
+    flex:1;
+    padding:12px;
+    border:none;
+    border-radius:10px;
+    outline:none;
+    font-size:16px;
+}
+
+button{
+    padding:12px;
+    border:none;
+    border-radius:10px;
+    background:#2563eb;
+    color:white;
+    cursor:pointer;
+    font-size:16px;
+}
+
+.info{
+    margin-top:10px;
+    font-size:14px;
+    line-height:1.5;
+}
+
+/* 🧭 COMPASS */
+.compass{
+
+    position:absolute;
+
+    bottom:20px;
+    right:20px;
+
+    width:200px;
+    height:200px;
+
+    border-radius:50%;
+    border:5px solid white;
+
+    background:rgba(255,255,255,0.1);
+
+    z-index:1000;
+
+    overflow:hidden;
+}
+
+/* ROTATING FACE */
+.face{
+
+    width:100%;
+    height:100%;
+
+    position:absolute;
+
+    transition:0.05s linear;
+}
+
+/* DIRECTIONS */
+.dir{
+    position:absolute;
+    font-size:20px;
+    font-weight:bold;
+}
+
+.n{
+    top:10px;
+    left:50%;
+    transform:translateX(-50%);
+    color:#38bdf8;
+}
+
+.s{
+    bottom:10px;
+    left:50%;
+    transform:translateX(-50%);
+}
+
+.e{
+    right:10px;
+    top:50%;
+    transform:translateY(-50%);
+}
+
+.w{
+    left:10px;
+    top:50%;
+    transform:translateY(-50%);
+}
+
+/* ARROW */
+.arrow{
+
+    width:8px;
+    height:75px;
+
+    background:red;
+
+    position:absolute;
+
+    top:25px;
+    left:50%;
+
+    transform-origin:bottom;
+
+    transform:translateX(-50%);
+
+    border-radius:10px;
+}
+
+.arrow::after{
+
+    content:"";
+
+    position:absolute;
+
+    top:-20px;
+    left:-11px;
+
+    border-left:15px solid transparent;
+    border-right:15px solid transparent;
+
+    border-bottom:22px solid red;
+}
+
+/* CENTER */
+.center{
+
+    width:20px;
+    height:20px;
+
+    background:white;
+
+    border-radius:50%;
+
+    position:absolute;
+
+    top:50%;
+    left:50%;
+
+    transform:translate(-50%,-50%);
+}
+
+</style>
+</head>
+<body>
+
+<!-- MAP -->
+<div id="map"></div>
+
+<!-- PANEL -->
+<div class="panel">
+
+<div class="search">
+
+<input
+id="input"
+placeholder="Search country or city">
+
+<button onclick="searchPlace()">
+Go
+</button>
+
+<button onclick="enableCompass()">
+Enable Compass
+</button>
+
+</div>
+
+<div class="info">
+
+<div id="gps">
+📍 Waiting GPS...
+</div>
+
+<div id="direction">
+🧭 Direction: --
+</div>
+
+<div id="distance">
+📏 Distance: --
+</div>
+
+</div>
+
+</div>
+
+<!-- 🧭 COMPASS -->
+<div class="compass">
+
+<div class="face" id="face">
+
+<div class="dir n">N</div>
+<div class="dir s">S</div>
+<div class="dir e">E</div>
+<div class="dir w">W</div>
+
+</div>
+
+<div class="arrow" id="arrow"></div>
+
+<div class="center"></div>
+
+</div>
+
+<script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+
+<script>
+
+// 🛰️ MAP
+let map =
+L.map('map')
+.setView([0,0],2);
+
+L.tileLayer(
+'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+{
+    attribution:'© OpenStreetMap'
+}
+).addTo(map);
+
+// DATA
+let userLat = 0;
+let userLon = 0;
+
+let targetLat = null;
+let targetLon = null;
+
+let userMarker;
+let targetMarker;
+let routeLine;
+
+// 📍 GPS
+navigator.geolocation.watchPosition(
+
+position=>{
+
+    userLat =
+    position.coords.latitude;
+
+    userLon =
+    position.coords.longitude;
+
+    // USER MARKER
+    if(!userMarker){
+
+        userMarker =
+        L.marker([
+        userLat,
+        userLon
+        ]).addTo(map);
+
+        userMarker
+        .bindPopup("📍 You are here")
+        .openPopup();
+
+    }else{
+
+        userMarker.setLatLng([
+        userLat,
+        userLon
+        ]);
+
+    }
+
+    // FOLLOW USER
+    map.flyTo(
+    [userLat,userLon],
+    15,
+    {
+        duration:1
+    });
+
+    document.getElementById("gps")
+    .innerText =
+    `📍 ${userLat.toFixed(5)},
+    ${userLon.toFixed(5)}`;
+
+    updateRoute();
+
+},
+
+error=>{
+
+    alert("GPS permission denied");
+
+},
+
+{
+    enableHighAccuracy:true
+}
+
+);
+
+// 🌍 SEARCH PLACE
+async function searchPlace(){
+
+    let place =
+    document.getElementById("input")
+    .value;
+
+    let response =
+    await fetch(
+    `https://nominatim.openstreetmap.org/search?format=json&q=${place}`
+    );
+
+    let data =
+    await response.json();
+
+    if(!data.length){
+
+        alert("Place not found");
+        return;
+
+    }
+
+    targetLat =
+    parseFloat(data[0].lat);
+
+    targetLon =
+    parseFloat(data[0].lon);
+
+    // TARGET MARKER
+    if(targetMarker){
+
+        map.removeLayer(
+        targetMarker
+        );
+
+    }
+
+    targetMarker =
+    L.marker([
+    targetLat,
+    targetLon
+    ]).addTo(map);
+
+    targetMarker
+    .bindPopup("🎯 Destination")
+    .openPopup();
+
+    // MOVE MAP
+    map.flyTo(
+    [targetLat,targetLon],
+    6,
+    {
+        duration:3
+    });
+
+    updateRoute();
+
+    speak(
+    "Navigating to " +
+    place
+    );
+
+}
+
+// 🛰️ ROUTE
+function updateRoute(){
+
+    if(targetLat == null) return;
+
+    if(routeLine){
+
+        map.removeLayer(
+        routeLine
+        );
+
+    }
+
+    routeLine =
+    L.polyline([
+        [userLat,userLon],
+        [targetLat,targetLon]
+    ],{
+        color:'red',
+        weight:5
+    }).addTo(map);
+
+    // DISTANCE
+    let dist =
+    calculateDistance(
+    userLat,
+    userLon,
+    targetLat,
+    targetLon
+    );
+
+    document.getElementById("distance")
+    .innerText =
+    "📏 Distance: " +
+    dist.toFixed(2) +
+    " km";
+
+}
+
+// 🧭 ENABLE COMPASS
+async function enableCompass(){
+
+    // iPhone
+    if(
+    typeof DeviceOrientationEvent !== "undefined" &&
+    typeof DeviceOrientationEvent.requestPermission === "function"
+    ){
+
+        try{
+
+            const permission =
+            await DeviceOrientationEvent
+            .requestPermission();
+
+            if(permission === "granted"){
+
+                startCompass();
+
+            }
+
+        }catch(err){
+
+            alert("Compass denied");
+
+        }
+
+    }else{
+
+        startCompass();
+
+    }
+
+}
+
+// 🧭 START COMPASS
+function startCompass(){
+
+    window.addEventListener(
+    "deviceorientationabsolute",
+    rotateCompass,
+    true
+    );
+
+    window.addEventListener(
+    "deviceorientation",
+    rotateCompass,
+    true
+    );
+
+    alert("Compass active");
+
+}
+
+// 🧭 LIVE ROTATION
+function rotateCompass(event){
+
+    let heading = 0;
+
+    // Android
+    if(event.webkitCompassHeading){
+
+        heading =
+        event.webkitCompassHeading;
+
+    }else{
+
+        heading =
+        360 - (event.alpha || 0);
+
+    }
+
+    // ROTATE FACE
+    document.getElementById("face")
+    .style.transform =
+    `rotate(${-heading}deg)`;
+
+    // TARGET ARROW
+    if(targetLat != null){
+
+        let bearing =
+        calculateBearing(
+        userLat,
+        userLon,
+        targetLat,
+        targetLon
+        );
+
+        let rotate =
+        bearing - heading;
+
+        document.getElementById("arrow")
+        .style.transform =
+        `translateX(-50%)
+        rotate(${rotate}deg)`;
+
+        // DIRECTION TEXT
+        let dir =
+        getDirectionName(
+        bearing
+        );
+
+        document.getElementById("direction")
+        .innerText =
+        "🧭 Direction: " +
+        dir;
+
+    }
+
+}
+
+// 🧭 DIRECTION TEXT
+function getDirectionName(angle){
+
+    angle =
+    (angle + 360) % 360;
+
+    if(angle >= 337.5 || angle < 22.5)
+    return "North";
+
+    if(angle < 67.5)
+    return "North-East";
+
+    if(angle < 112.5)
+    return "East";
+
+    if(angle < 157.5)
+    return "South-East";
+
+    if(angle < 202.5)
+    return "South";
+
+    if(angle < 247.5)
+    return "South-West";
+
+    if(angle < 292.5)
+    return "West";
+
+    return "North-West";
+
+}
+
+// 📐 DISTANCE
+function calculateDistance(
+lat1,
+lon1,
+lat2,
+lon2
+){
+
+    const R = 6371;
+
+    const dLat =
+    (lat2-lat1) *
+    Math.PI/180;
+
+    const dLon =
+    (lon2-lon1) *
+    Math.PI/180;
+
+    const a =
+    Math.sin(dLat/2)**2 +
+
+    Math.cos(lat1*Math.PI/180) *
+    Math.cos(lat2*Math.PI/180) *
+
+    Math.sin(dLon/2)**2;
+
+    return R *
+    2 *
+    Math.atan2(
+    Math.sqrt(a),
+    Math.sqrt(1-a)
+    );
+
+}
+
+// 🧭 BEARING
+function calculateBearing(
+lat1,
+lon1,
+lat2,
+lon2
+){
+
+    let toRad =
+    deg => deg*Math.PI/180;
+
+    let y =
+    Math.sin(
+    toRad(lon2-lon1)
+    ) *
+    Math.cos(
+    toRad(lat2)
+    );
+
+    let x =
+    Math.cos(
+    toRad(lat1)
+    ) *
+
+    Math.sin(
+    toRad(lat2)
+    ) -
+
+    Math.sin(
+    toRad(lat1)
+    ) *
+
+    Math.cos(
+    toRad(lat2)
+    ) *
+
+    Math.cos(
+    toRad(lon2-lon1)
+    );
+
+    let brng =
+    Math.atan2(y,x);
+
+    return (
+    brng*180/Math.PI
+    + 360
+    ) % 360;
+
+}
+
+// 🔊 VOICE
+function speak(text){
+
+    let msg =
+    new SpeechSynthesisUtterance(
+    text
+    );
+
+    msg.lang = "en-US";
+
+    window.speechSynthesis
+    .speak(msg);
+
+}
+
+</script>
+
+</body>
+</html>
